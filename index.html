@@ -21,6 +21,6 @@ function showErr(m){var a=document.getElementById("app");if(a&&!a.innerHTML)a.in
 window.addEventListener("error",function(e){showErr(e.message+" "+(e.filename||"")+":"+(e.lineno||""))});
 window.addEventListener("unhandledrejection",function(e){showErr(e.reason&&e.reason.message||e.reason)});
 </script>
-  <script type="module" src="app.js"></script>
+  <script type="module" src="app.js?v=7"></script>
 </body>
 </html>
