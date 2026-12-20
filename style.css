@@ -59,3 +59,13 @@ input:focus { border-color: var(--rose); }
 .empty .ic { width: 68px; height: 68px; border-radius: 50%; background: rgba(255,92,138,.12); display: grid; place-items: center; margin: 0 auto 10px; font-size: 30px; }
 .empty b { color: var(--ink); display: block; font-size: 17px; }
 .pill { display: inline-block; font-size: 12px; background: var(--soft); color: var(--muted); border-radius: 99px; padding: 4px 10px; }
+
+.guide h3 { margin: 14px 0 4px; font-size: 16px; }
+.guide ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; font-size: 15px; line-height: 1.45; }
+.guide ol .btn { margin-top: 8px; padding: 10px 14px; }
+.guide code { background: var(--soft); border-radius: 6px; padding: 1px 5px; font-size: 13px; }
+.warn { margin-top: 6px; font-size: 13px; color: #b3261e; }
+.switch { width: 52px; height: 32px; border-radius: 99px; border: 0; background: var(--line); position: relative; flex: none; cursor: pointer; }
+.switch span { position: absolute; top: 4px; left: 4px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: left .2s; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+.switch.on { background: var(--rose); }
+.switch.on span { left: 24px; }

@@ -5,7 +5,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js";
 import {
   getFirestore, doc, collection, onSnapshot, setDoc, updateDoc, getDoc, writeBatch,
-  arrayUnion, deleteField, serverTimestamp, Timestamp, query, where, orderBy, limit,
+  arrayUnion, deleteField, serverTimestamp, Timestamp, query, where, orderBy, limit, getDocs, deleteDoc,
 } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
@@ -25,6 +25,8 @@ const db = getFirestore(app);
 const state = {
   ready: false, user: null, userDoc: null, couple: null, items: [], now: Date.now(),
   busy: false, error: "", signup: false, name: "", email: "", password: "", code: "",
+  shareTexts: (() => { try { return localStorage.getItem("shareTexts") === "1"; } catch { return false; } })(),
+  copied: "",
   panel: null, s1: "", s2: "", // secret-code panel: "always" | "setSecret" | "changeSecret"
 };
 const unsub = { user: null, couple: null, items: null };
@@ -40,6 +42,14 @@ const isActive = (c, uid) => (consentOf(c, uid)?.expires ?? 0) > state.now;
 const bothAgreed = (c) => !!c && c.members?.length === 2 && c.members.every((u) => isActive(c, u));
 const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const FOREVER = Date.UTC(2100, 0, 1);
+const TEXTS_APP = "ios.messages";
+const myApps = () => (state.shareTexts ? [TEXTS_APP] : []);
+// iPhone texts arrive base64-encoded from the Shortcut, so quotes and line breaks are safe.
+const decodeText = (s) => {
+  if (typeof s !== "string" || !s.startsWith("b64:")) return s;
+  try { return new TextDecoder().decode(Uint8Array.from(atob(s.slice(4).replace(/\s/g, "")), (ch) => ch.charCodeAt(0))); }
+  catch { return s; }
+};
 const MIN_CODE = 4;
 const cleanCode = (c) => String(c || "").toLowerCase().replace(/\s+/g, "");
 // Same scrambling as the Android app, so one code works on both phones.
@@ -117,9 +127,25 @@ function syncItems() {
   const since = Timestamp.fromMillis(Date.now() - 24 * 3600 * 1000);
   const q = query(collection(db, "couples", target, "items"), where("postedAt", ">", since), orderBy("postedAt", "desc"), limit(300));
   unsub.items = onSnapshot(q, (snap) => {
-    state.items = snap.docs.map((d) => ({ id: d.id, ...d.data(), postedAt: d.data().postedAt?.toMillis?.() ?? 0 }));
+    state.items = snap.docs.map((d) => {
+      const x = d.data();
+      return { id: d.id, ...x, title: decodeText(x.title), text: decodeText(x.text), postedAt: x.postedAt?.toMillis?.() ?? 0 };
+    });
+    cleanupOld(target);
     render();
   }, () => { state.items = []; render(); });
+}
+
+// My own shared texts older than a day are deleted, so nothing piles up.
+let lastCleanup = 0;
+async function cleanupOld(cid) {
+  if (Date.now() - lastCleanup < 3600_000) return;
+  lastCleanup = Date.now();
+  try {
+    const cutoff = Timestamp.fromMillis(Date.now() - 24 * 3600 * 1000);
+    const old = await getDocs(query(collection(db, "couples", cid, "items"), where("postedAt", "<", cutoff), limit(200)));
+    await Promise.all(old.docs.filter((d) => d.data().fromUid === state.user?.uid).map((d) => deleteDoc(d.ref)));
+  } catch {}
 }
 
 function tick() { state.now = Date.now(); syncItems(); if (screen() === "home" && !state.panel) render(); }
@@ -175,10 +201,25 @@ const actions = {
     const c = state.couple, partner = partnerName(c);
     if (!confirm(`Let ${partner} see what they share with you until midnight tonight? You can stop any time.`)) return;
     return act(() => updateDoc(doc(db, "couples", c.id), {
-      [`consent.${state.user.uid}`]: { expiresAt: Timestamp.fromMillis(nextMidnight()), apps: [] },
+      [`consent.${state.user.uid}`]: { expiresAt: Timestamp.fromMillis(nextMidnight()), apps: myApps() },
     }));
   },
   stop: () => act(() => stopSharing()),
+  toggleTexts: () => {
+    state.shareTexts = !state.shareTexts;
+    try { localStorage.setItem("shareTexts", state.shareTexts ? "1" : "0"); } catch {}
+    const c = state.couple, uid = state.user.uid, cur = c?.consent?.[uid];
+    if (cur && isActive(c, uid)) {
+      // Keep the current agreement (daily or always), only change what's included.
+      return act(() => updateDoc(doc(db, "couples", c.id), { [`consent.${uid}`]: { ...cur, apps: myApps() } }));
+    }
+  },
+  copy: (el) => {
+    const v = setupValues()[el.dataset.k];
+    const done = () => { state.copied = el.dataset.k; render(); setTimeout(() => { state.copied = ""; render(); }, 1800); };
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(v).then(done, () => window.prompt("Copy this:", v));
+    else window.prompt("Copy this:", v);
+  },
   openPanel: (el) => { state.panel = el.dataset.p; state.s1 = ""; state.s2 = ""; state.error = ""; },
   closePanel: () => { state.panel = null; state.s1 = ""; state.s2 = ""; state.error = ""; },
   submitPanel: () => act(async () => {
@@ -187,7 +228,7 @@ const actions = {
       if (cleanCode(state.s1).length < MIN_CODE) throw { message: "Enter your secret code." };
       try {
         await updateDoc(doc(db, "couples", c.id), {
-          [`consent.${uid}`]: { expiresAt: Timestamp.fromMillis(FOREVER), apps: [], permanent: true, proof: await hashCode(c.id, state.s1) },
+          [`consent.${uid}`]: { expiresAt: Timestamp.fromMillis(FOREVER), apps: myApps(), permanent: true, proof: await hashCode(c.id, state.s1) },
         });
       } catch (e) { if ((e.code || "").includes("permission-denied")) throw { message: "That secret code isn't right." }; throw e; }
     } else if (p === "setSecret") {
@@ -221,6 +262,24 @@ const actions = {
 const stopSharing = () => updateDoc(doc(db, "couples", state.couple.id), {
   [`consent.${state.user.uid}`]: { expiresAt: Timestamp.fromMillis(Date.now()), apps: [] },
 });
+function setupValues() {
+  const c = state.couple, u = auth.currentUser;
+  const proj = firebaseConfig.projectId;
+  return {
+    pattern: "(?i)(\\botp\\b|one.?time|verification|passcode|security code|login code|\\bpin\\b|do not share|don.?t share|never share)[\\s\\S]*\\b\\d{4,8}\\b|\\b\\d{4,8}\\b[\\s\\S]*(\\botp\\b|one.?time|verification|passcode|security code|login code|\\bpin\\b|do not share|don.?t share|never share)",
+    link1: `https://securetoken.googleapis.com/v1/token?key=${firebaseConfig.apiKey}`,
+    key: u?.refreshToken || "",
+    template: JSON.stringify({ fields: {
+      fromUid: { stringValue: u?.uid || "" },
+      app: { stringValue: TEXTS_APP },
+      appLabel: { stringValue: "iPhone Messages" },
+      title: { stringValue: "SENDER" },
+      text: { stringValue: "b64:MESSAGE" },
+      postedAt: { timestampValue: "WHEN" },
+    } }),
+    link2: `https://firestore.googleapis.com/v1/projects/${proj}/databases/(default)/documents/couples/${c?.id}/items`,
+  };
+}
 const partnerUid = (c) => c.members.find((u) => u !== state.user.uid);
 const partnerName = (c) => c.names?.[partnerUid(c)] || "Partner";
 
@@ -228,7 +287,7 @@ root.addEventListener("click", (e) => {
   const el = e.target.closest("[data-a]");
   if (!el || el.disabled) return;
   const r = actions[el.dataset.a]?.(el);
-  if (!(r instanceof Promise)) render();
+  if (!(r instanceof Promise) && el.dataset.a !== "copy") render();
 });
 root.addEventListener("input", (e) => {
   const k = e.target.dataset.bind;
@@ -322,6 +381,34 @@ function vHome() {
       ${errBox()}
       <button class="btn" data-a="submitPanel" ${state.busy || !state.s1 || (pn.f.length > 1 && !state.s2) ? "disabled" : ""}>${esc(pn.ok)}</button>
       <button class="link" data-a="closePanel">Cancel</button></div>` : "";
+  const cp = (k, label) => `<button class="btn tonal" data-a="copy" data-k="${k}">${state.copied === k ? "✓ Copied" : "Copy " + esc(label)}</button>`;
+  const textsCard = state.panel === "texts" ? `<div class="card flat guide"><h2>📱 Set up text sharing</h2>
+      <div class="muted">Do this once, on this iPhone, in Apple's <b>Shortcuts</b> app. It sends texts you <b>receive</b> (SMS and iMessage) to ${esc(pName)}, only while you both agree. WhatsApp can't be shared from an iPhone. Codes like OTPs are skipped.</div>
+      <h3>1. Create the automation</h3>
+      <ol><li>Open <b>Shortcuts</b> → <b>Automation</b> tab → <b>+</b> → <b>Message</b>.</li>
+        <li>Leave <b>Sender</b> as <b>Any Sender</b>. In <b>Message Contains</b>, type <b>one space</b>.</li>
+        <li>Choose <b>Run Immediately</b>, turn off <b>Notify When Run</b>, tap <b>Next</b> → <b>New Blank Automation</b>.</li></ol>
+      <h3>2. Add these 8 actions</h3><div class="muted">Tap <b>Add Action</b> (or the search bar at the bottom) and search each name.</div>
+      <ol>
+        <li><b>Match Text</b>: tap <i>Text</i> → <b>Shortcut Input</b>, then tap Shortcut Input → <b>Content</b>. Tap the pattern box and paste:${cp("pattern", "pattern")}</li>
+        <li><b>If</b>: input <b>Matches</b>, condition <b>has any value</b>. Inside the If (above <i>Otherwise</i>), add <b>Stop This Shortcut</b>.</li>
+        <li><b>Get Contents of URL</b> (put it after <i>End If</i>): paste Link 1 as the URL.${cp("link1", "Link 1")}
+          Tap the arrow to show more: <b>Method</b> POST, <b>Request Body</b> JSON. Add a <b>Text</b> field: key <code>grant_type</code>, value <code>refresh_token</code>. Add another <b>Text</b> field: key <code>refresh_token</code>, value: paste your key.${cp("key", "my key")}
+          <div class="warn">Your key works like a password for sharing. Don't send it to anyone.</div></li>
+        <li><b>Get Dictionary Value</b>: <b>Value</b> for key <code>id_token</code> in <b>Contents of URL</b>.</li>
+        <li><b>Base64 Encode</b>: input <b>Shortcut Input</b> → <b>Content</b>. Show more → <b>Line Breaks: None</b>.</li>
+        <li><b>Format Date</b>: <b>Current Date</b>, Date Format <b>ISO 8601</b>, turn on <b>Include ISO 8601 Time</b>.</li>
+        <li><b>Text</b>: paste the template.${cp("template", "template")}
+          Then select each word and replace it with a variable from the bar above the keyboard: <code>SENDER</code> → <b>Shortcut Input</b> → <b>Sender</b>; <code>MESSAGE</code> → <b>Base64 Encoded</b>; <code>WHEN</code> → <b>Formatted Date</b>. Keep the quotes and <code>b64:</code> around them.</li>
+        <li><b>Get Contents of URL</b>: paste Link 2 as the URL.${cp("link2", "Link 2")}
+          Show more: <b>Method</b> POST. <b>Headers</b>: add <code>Authorization</code> = type <code>Bearer </code> (with a space) then insert <b>Dictionary Value</b>; add <code>Content-Type</code> = <code>application/json</code>. <b>Request Body</b>: <b>File</b> → choose <b>Text</b>.</li>
+      </ol>
+      <h3>3. Test it</h3>
+      <div class="muted">Turn on "Include my texts" below, make sure you both agree, then ask someone to text you "hello there". It should appear on ${esc(pName)}'s phone within a few seconds.</div>
+      <button class="link" data-a="closePanel">Close guide</button></div>` : "";
+  const textsToggle = `<div class="card flat"><div class="row"><div class="grow"><b>Include my texts</b><div class="muted">Texts you receive on this iPhone, sent by the Shortcut. Needs a one-time setup.</div></div>
+      <button class="switch ${state.shareTexts ? "on" : ""}" data-a="toggleTexts" aria-label="Include my texts" ${state.busy ? "disabled" : ""}><span></span></button></div>
+      ${state.panel === "texts" ? "" : `<button class="btn tonal" data-a="openPanel" data-p="texts">📱 Set up text sharing</button>`}</div>`;
   const secretCard = !c.hasSecret && !pn ? `<div class="card flat"><h2>🔑 Set your secret code</h2>
       <div class="muted">Agree on a code together and save it once. You'll need it to switch on "always share", so nobody else holding a phone can turn it on.</div>
       <button class="btn tonal" data-a="openPanel" data-p="setSecret">Set code</button></div>` : "";
@@ -348,9 +435,9 @@ function vHome() {
           : `<button class="btn" data-a="agree" ${state.busy ? "disabled" : ""}>♥ Agree to view today</button>
              <button class="btn ghost" data-a="openPanel" data-p="${openAlways}" ${state.busy ? "disabled" : ""}>∞ Always share (secret code)</button>`}
         ${pn ? "" : errBox()}</div>
-      ${panel}${secretCard}
+      ${panel}${secretCard}${textsToggle}${textsCard}
       <div class="card flat"><span class="pill">iPhone</span>
-        <div class="muted">This phone can read what ${esc(pName)} shares, but iPhones don't allow forwarding notifications, so nothing is sent from here.</div></div>
+        <div class="muted">This phone shows what ${esc(pName)} shares. Apple doesn't let apps read WhatsApp or other notifications on an iPhone, so from here only your texts can be shared, using the Shortcut above.</div></div>
       <h3 style="margin:8px 4px 0">${esc(pName)}'s shared messages</h3>
       ${list}
       <button class="link" data-a="openPanel" data-p="${c.hasSecret ? "changeSecret" : "setSecret"}" style="margin-top:10px">${c.hasSecret ? "Change secret code" : "Set secret code"}</button>
