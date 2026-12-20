@@ -267,7 +267,7 @@ function setupValues() {
   const c = state.couple, u = auth.currentUser;
   const proj = firebaseConfig.projectId;
   return {
-    pattern: "(?i)(\\botp\\b|one.?time|verification|passcode|security code|login code|\\bpin\\b|do not share|don.?t share|never share)[\\s\\S]*\\b\\d{4,8}\\b|\\b\\d{4,8}\\b[\\s\\S]*(\\botp\\b|one.?time|verification|passcode|security code|login code|\\bpin\\b|do not share|don.?t share|never share)|^(\\d+ new messages?|checking for new messages|incoming (voice |video )?call|ringing)",
+    pattern: "(?i)^(\\d+ new messages?|checking for new messages|incoming (voice |video )?call|ringing)",
     link1: `https://securetoken.googleapis.com/v1/token?key=${firebaseConfig.apiKey}`,
     key: u?.refreshToken || "",
     template: JSON.stringify({ fields: {
@@ -384,7 +384,7 @@ function vHome() {
       <button class="link" data-a="closePanel">Cancel</button></div>` : "";
   const cp = (k, label) => `<button class="btn tonal" data-a="copy" data-k="${k}">${state.copied === k ? "✓ Copied" : "Copy " + esc(label)}</button>`;
   const textsCard = state.panel === "texts" ? `<div class="card flat guide"><h2>📱 Set up sharing from this iPhone</h2>
-      <div class="muted">Do this once, in Apple's <b>Shortcuts</b> app. It shares the WhatsApp and Messages notifications you <b>receive</b> with ${esc(pName)}, only while you both agree. One-time codes (OTPs) are skipped.</div>
+      <div class="muted">Do this once, in Apple's <b>Shortcuts</b> app. It shares the WhatsApp and Messages notifications you <b>receive</b> with ${esc(pName)}, only while you both agree. One-time codes (OTPs) and bank/payment messages are shared too, so only do this if you both want that.</div>
       <h3>1. Create the shortcut</h3>
       <ol><li>Open <b>Shortcuts</b> → <b>+</b> → if it asks "What do you want your shortcut to do?", tap <b>✕</b>.</li>
         <li>Add the trigger <b>When I receive a notification</b>, from <b>Messages</b>, then tap <b>+</b> and add <b>WhatsApp</b>.</li>
