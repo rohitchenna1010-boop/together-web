@@ -60,6 +60,7 @@ async function hashCode(coupleId, code) {
 }
 const nextMidnight = () => { const d = new Date(); d.setHours(24, 0, 0, 0); return d.getTime(); };
 const palette = ["#ff5c8a", "#7b5cff", "#00a3ff", "#ff9f1c", "#00b8a9", "#e056fd"];
+const colorKey = (i) => (/whatsapp/i.test(i.appLabel || "") ? "com.whatsapp" : i.app);
 const appColor = (pkg = "") => pkg.startsWith("com.whatsapp") ? "#25d366" : pkg.includes("messaging") ? "#1a73e8"
   : palette[[...pkg].reduce((a, c) => a + c.charCodeAt(0), 0) % palette.length];
 const friendly = (e) => {
@@ -266,15 +267,15 @@ function setupValues() {
   const c = state.couple, u = auth.currentUser;
   const proj = firebaseConfig.projectId;
   return {
-    pattern: "(?i)(\\botp\\b|one.?time|verification|passcode|security code|login code|\\bpin\\b|do not share|don.?t share|never share)[\\s\\S]*\\b\\d{4,8}\\b|\\b\\d{4,8}\\b[\\s\\S]*(\\botp\\b|one.?time|verification|passcode|security code|login code|\\bpin\\b|do not share|don.?t share|never share)",
+    pattern: "(?i)(\\botp\\b|one.?time|verification|passcode|security code|login code|\\bpin\\b|do not share|don.?t share|never share)[\\s\\S]*\\b\\d{4,8}\\b|\\b\\d{4,8}\\b[\\s\\S]*(\\botp\\b|one.?time|verification|passcode|security code|login code|\\bpin\\b|do not share|don.?t share|never share)|^(\\d+ new messages?|checking for new messages|incoming (voice |video )?call|ringing)",
     link1: `https://securetoken.googleapis.com/v1/token?key=${firebaseConfig.apiKey}`,
     key: u?.refreshToken || "",
     template: JSON.stringify({ fields: {
       fromUid: { stringValue: u?.uid || "" },
       app: { stringValue: TEXTS_APP },
-      appLabel: { stringValue: "iPhone Messages" },
-      title: { stringValue: "SENDER" },
-      text: { stringValue: "b64:MESSAGE" },
+      appLabel: { stringValue: "APPNAME" },
+      title: { stringValue: "TITLE" },
+      text: { stringValue: "b64:BODY" },
       postedAt: { timestampValue: "WHEN" },
     } }),
     link2: `https://firestore.googleapis.com/v1/projects/${proj}/databases/(default)/documents/couples/${c?.id}/items`,
@@ -382,33 +383,34 @@ function vHome() {
       <button class="btn" data-a="submitPanel" ${state.busy || !state.s1 || (pn.f.length > 1 && !state.s2) ? "disabled" : ""}>${esc(pn.ok)}</button>
       <button class="link" data-a="closePanel">Cancel</button></div>` : "";
   const cp = (k, label) => `<button class="btn tonal" data-a="copy" data-k="${k}">${state.copied === k ? "✓ Copied" : "Copy " + esc(label)}</button>`;
-  const textsCard = state.panel === "texts" ? `<div class="card flat guide"><h2>📱 Set up text sharing</h2>
-      <div class="muted">Do this once, on this iPhone, in Apple's <b>Shortcuts</b> app. It sends texts you <b>receive</b> (SMS and iMessage) to ${esc(pName)}, only while you both agree. WhatsApp can't be shared from an iPhone. Codes like OTPs are skipped.</div>
-      <h3>1. Create the automation</h3>
-      <ol><li>Open <b>Shortcuts</b> → <b>Automation</b> tab → <b>+</b> → <b>Message</b>.</li>
-        <li>Leave <b>Sender</b> as <b>Any Sender</b>. In <b>Message Contains</b>, type <b>one space</b>.</li>
-        <li>Choose <b>Run Immediately</b>, turn off <b>Notify When Run</b>, tap <b>Next</b> → <b>New Blank Automation</b>.</li></ol>
-      <h3>2. Add these 8 actions</h3><div class="muted">Tap <b>Add Action</b> (or the search bar at the bottom) and search each name.</div>
+  const textsCard = state.panel === "texts" ? `<div class="card flat guide"><h2>📱 Set up sharing from this iPhone</h2>
+      <div class="muted">Do this once, in Apple's <b>Shortcuts</b> app. It shares the WhatsApp and Messages notifications you <b>receive</b> with ${esc(pName)}, only while you both agree. One-time codes (OTPs) are skipped.</div>
+      <h3>1. Create the shortcut</h3>
+      <ol><li>Open <b>Shortcuts</b> → <b>+</b> → if it asks "What do you want your shortcut to do?", tap <b>✕</b>.</li>
+        <li>Add the trigger <b>When I receive a notification</b>, from <b>Messages</b>, then tap <b>+</b> and add <b>WhatsApp</b>.</li>
+        <li>Keep <b>Automation</b> on and <b>Notify</b> off. Tap the name at the top and call it <b>Together</b>.</li></ol>
+      <h3>2. Add these actions</h3>
+      <div class="muted">Use the <b>Search</b> bar at the bottom for each one. Whenever a step says <b>Shortcut Input → Body</b> (or Title, App): insert <b>Shortcut Input</b>, tap it, set <b>Type</b> to <b>Notification</b>, then pick that item.</div>
       <ol>
-        <li><b>Match Text</b>: tap <i>Text</i> → <b>Shortcut Input</b>, then tap Shortcut Input → <b>Content</b>. Tap the pattern box and paste:${cp("pattern", "pattern")}</li>
+        <li><b>Match Text</b>: text = <b>Shortcut Input → Body</b>. Tap the pattern box and paste:${cp("pattern", "pattern")}</li>
         <li><b>If</b>: input <b>Matches</b>, condition <b>has any value</b>. Inside the If (above <i>Otherwise</i>), add <b>Stop This Shortcut</b>.</li>
-        <li><b>Get Contents of URL</b> (put it after <i>End If</i>): paste Link 1 as the URL.${cp("link1", "Link 1")}
-          Tap the arrow to show more: <b>Method</b> POST, <b>Request Body</b> JSON. Add a <b>Text</b> field: key <code>grant_type</code>, value <code>refresh_token</code>. Add another <b>Text</b> field: key <code>refresh_token</code>, value: paste your key.${cp("key", "my key")}
+        <li><b>Get Contents of URL</b> (after <i>End If</i>): paste Link 1 as the URL.${cp("link1", "Link 1")}
+          Show more: <b>Method</b> POST, <b>Request Body</b> JSON. Add a <b>Text</b> field: key <code>grant_type</code>, value <code>refresh_token</code>. Add another <b>Text</b> field: key <code>refresh_token</code>, value: paste your key.${cp("key", "my key")}
           <div class="warn">Your key works like a password for sharing. Don't send it to anyone.</div></li>
         <li><b>Get Dictionary Value</b>: <b>Value</b> for key <code>id_token</code> in <b>Contents of URL</b>.</li>
-        <li><b>Base64 Encode</b>: input <b>Shortcut Input</b> → <b>Content</b>. Show more → <b>Line Breaks: None</b>.</li>
+        <li><b>Base64 Encode</b>: input <b>Shortcut Input → Body</b>. Show more → <b>Line Breaks: None</b>.</li>
         <li><b>Format Date</b>: <b>Current Date</b>, Date Format <b>ISO 8601</b>, turn on <b>Include ISO 8601 Time</b>.</li>
         <li><b>Text</b>: paste the template.${cp("template", "template")}
-          Then select each word and replace it with a variable from the bar above the keyboard: <code>SENDER</code> → <b>Shortcut Input</b> → <b>Sender</b>; <code>MESSAGE</code> → <b>Base64 Encoded</b>; <code>WHEN</code> → <b>Formatted Date</b>. Keep the quotes and <code>b64:</code> around them.</li>
+          Then select each capital word and replace it with a variable: <code>APPNAME</code> → <b>Shortcut Input → App</b>; <code>TITLE</code> → <b>Shortcut Input → Title</b>; <code>BODY</code> → <b>Base64 Encoded</b>; <code>WHEN</code> → <b>Formatted Date</b>. Keep the quotes and <code>b64:</code> around them.</li>
         <li><b>Get Contents of URL</b>: paste Link 2 as the URL.${cp("link2", "Link 2")}
           Show more: <b>Method</b> POST. <b>Headers</b>: add <code>Authorization</code> = type <code>Bearer </code> (with a space) then insert <b>Dictionary Value</b>; add <code>Content-Type</code> = <code>application/json</code>. <b>Request Body</b>: <b>File</b> → choose <b>Text</b>.</li>
       </ol>
       <h3>3. Test it</h3>
-      <div class="muted">Turn on "Include my texts" below, make sure you both agree, then ask someone to text you "hello there". It should appear on ${esc(pName)}'s phone within a few seconds.</div>
+      <div class="muted">Turn on "Share my messages" below, make sure you both agree, then ask someone to send you a WhatsApp or text. It should appear on ${esc(pName)}'s phone within a few seconds. Only messages that show a notification are shared (not muted chats, or a chat you have open).</div>
       <button class="link" data-a="closePanel">Close guide</button></div>` : "";
-  const textsToggle = `<div class="card flat"><div class="row"><div class="grow"><b>Include my texts</b><div class="muted">Texts you receive on this iPhone, sent by the Shortcut. Needs a one-time setup.</div></div>
-      <button class="switch ${state.shareTexts ? "on" : ""}" data-a="toggleTexts" aria-label="Include my texts" ${state.busy ? "disabled" : ""}><span></span></button></div>
-      ${state.panel === "texts" ? "" : `<button class="btn tonal" data-a="openPanel" data-p="texts">📱 Set up text sharing</button>`}</div>`;
+  const textsToggle = `<div class="card flat"><div class="row"><div class="grow"><b>Share my messages</b><div class="muted">WhatsApp and Messages notifications on this iPhone, sent by the Shortcut. Needs a one-time setup.</div></div>
+      <button class="switch ${state.shareTexts ? "on" : ""}" data-a="toggleTexts" aria-label="Share my messages" ${state.busy ? "disabled" : ""}><span></span></button></div>
+      ${state.panel === "texts" ? "" : `<button class="btn tonal" data-a="openPanel" data-p="texts">📱 Set up sharing</button>`}</div>
   const secretCard = !c.hasSecret && !pn ? `<div class="card flat"><h2>🔑 Set your secret code</h2>
       <div class="muted">Agree on a code together and save it once. You'll need it to switch on "always share", so nobody else holding a phone can turn it on.</div>
       <button class="btn tonal" data-a="openPanel" data-p="setSecret">Set code</button></div>` : "";
@@ -417,8 +419,8 @@ function vHome() {
   if (!both) list = `<div class="empty"><div class="ic">🔒</div><b>Locked</b>The feed opens when you both agree. It closes for both of you if either one stops.</div>`;
   else if (!feed.length) list = `<div class="empty"><div class="ic">💞</div><b>All quiet</b>New messages from ${esc(pName)} will appear here.</div>`;
   else list = `<div class="feed">${feed.map((i) => `<div class="item">
-      <div class="badge" style="background:${appColor(i.app)}29;color:${appColor(i.app)}">${esc((i.appLabel || "?").slice(0, 1).toUpperCase())}</div>
-      <div style="min-width:0;flex:1"><div class="meta"><b style="color:${appColor(i.app)}">${esc(i.appLabel)}</b><span>${clock(i.postedAt)}</span></div>
+      <div class="badge" style="background:${appColor(colorKey(i))}29;color:${appColor(colorKey(i))}">${esc((i.appLabel || "?").slice(0, 1).toUpperCase())}</div>
+      <div style="min-width:0;flex:1"><div class="meta"><b style="color:${appColor(colorKey(i))}">${esc(i.appLabel)}</b><span>${clock(i.postedAt)}</span></div>
       ${i.title ? `<div class="t">${esc(i.title)}</div>` : ""}${i.text ? `<div class="x">${esc(i.text)}</div>` : ""}</div></div>`).join("")}</div>`;
   return `<div class="screen"><div class="hdr">
       <div class="top"><span>Together</span><button class="link light" data-a="signout" style="padding:0">Sign out</button></div>
@@ -437,7 +439,7 @@ function vHome() {
         ${pn ? "" : errBox()}</div>
       ${panel}${secretCard}${textsToggle}${textsCard}
       <div class="card flat"><span class="pill">iPhone</span>
-        <div class="muted">This phone shows what ${esc(pName)} shares. Apple doesn't let apps read WhatsApp or other notifications on an iPhone, so from here only your texts can be shared, using the Shortcut above.</div></div>
+        <div class="muted">This phone shows what ${esc(pName)} shares. Apple doesn't let apps read notifications on an iPhone directly, so sharing from here works through Apple's Shortcuts app (set it up below).</div></div>
       <h3 style="margin:8px 4px 0">${esc(pName)}'s shared messages</h3>
       ${list}
       <button class="link" data-a="openPanel" data-p="${c.hasSecret ? "changeSecret" : "setSecret"}" style="margin-top:10px">${c.hasSecret ? "Change secret code" : "Set secret code"}</button>
