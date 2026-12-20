@@ -410,7 +410,7 @@ function vHome() {
       <button class="link" data-a="closePanel">Close guide</button></div>` : "";
   const textsToggle = `<div class="card flat"><div class="row"><div class="grow"><b>Share my messages</b><div class="muted">WhatsApp and Messages notifications on this iPhone, sent by the Shortcut. Needs a one-time setup.</div></div>
       <button class="switch ${state.shareTexts ? "on" : ""}" data-a="toggleTexts" aria-label="Share my messages" ${state.busy ? "disabled" : ""}><span></span></button></div>
-      ${state.panel === "texts" ? "" : `<button class="btn tonal" data-a="openPanel" data-p="texts">📱 Set up sharing</button>`}</div>
+      ${state.panel === "texts" ? "" : `<button class="btn tonal" data-a="openPanel" data-p="texts">📱 Set up sharing</button>`}</div>`;
   const secretCard = !c.hasSecret && !pn ? `<div class="card flat"><h2>🔑 Set your secret code</h2>
       <div class="muted">Agree on a code together and save it once. You'll need it to switch on "always share", so nobody else holding a phone can turn it on.</div>
       <button class="btn tonal" data-a="openPanel" data-p="setSecret">Set code</button></div>` : "";
