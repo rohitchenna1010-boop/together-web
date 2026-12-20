@@ -16,6 +16,11 @@
 </head>
 <body>
   <div id="app"></div>
+  <script>
+function showErr(m){var a=document.getElementById("app");if(a&&!a.innerHTML)a.innerHTML='<div style="padding:24px;font:14px sans-serif;color:#b00020"><b>Something went wrong</b><br>'+String(m).replace(/</g,"&lt;")+'</div>';}
+window.addEventListener("error",function(e){showErr(e.message+" "+(e.filename||"")+":"+(e.lineno||""))});
+window.addEventListener("unhandledrejection",function(e){showErr(e.reason&&e.reason.message||e.reason)});
+</script>
   <script type="module" src="app.js"></script>
 </body>
 </html>
